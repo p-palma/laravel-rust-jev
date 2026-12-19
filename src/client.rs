@@ -117,10 +117,7 @@ impl Jev {
 
         let request_id = response.header(REQUEST_ID_HEADER).map(str::to_owned);
         let raw: RawResponse = response.json().map_err(|_| {
-            JevException::new(
-                JevFailure::InvalidResponse,
-                "TypeSafe's response doesn't match the System One schema",
-            )
+            JevException::new(JevFailure::InvalidResponse, exception::NOT_SYSTEM_ONE)
         })?;
 
         raw.into_answers(request.questions(), request_id)

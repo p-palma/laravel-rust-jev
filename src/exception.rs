@@ -7,6 +7,8 @@ use laravel::http::client::{Error as HttpError, Response};
 const MAX_MESSAGE_LENGTH: usize = 200;
 const ELLIPSIS: char = '…';
 
+pub(crate) const NOT_SYSTEM_ONE: &str = "TypeSafe's response doesn't match the System One schema";
+
 const REQUEST_ID_HEADER: &str = "x-typesafe-request-id";
 const RETRY_AFTER_HEADER: &str = "retry-after";
 const RETRY_AFTER_MS_HEADER: &str = "retry-after-ms";
@@ -125,10 +127,7 @@ impl JevException {
                 Self::new(JevFailure::Timeout, "the request to TypeSafe timed out")
             }
             HttpError::Status(response) => Self::from_response(response),
-            HttpError::Decode(_) => Self::new(
-                JevFailure::InvalidResponse,
-                "TypeSafe's response doesn't match the System One schema",
-            ),
+            HttpError::Decode(_) => Self::new(JevFailure::InvalidResponse, NOT_SYSTEM_ONE),
             HttpError::Invalid(_) => Self::new(
                 JevFailure::InvalidRequest,
                 "the request to TypeSafe couldn't be built",
