@@ -3,7 +3,8 @@
 TypeSafe's **Jev** model for [Laravel for Rust](https://github.com/laravel/rust-framework) 0.4.
 
 Jev answers questions about a piece of content with probabilities, not generated text, which suits
-classifying: is this question about the subject, is this a question at all, how hard is it. This
+classifying: which team should handle a support ticket, is it urgent, how frustrated is the
+customer. This
 crate wraps TypeSafe's System One API (`POST /v1/systemone`) with typed questions and answers,
 Laravel configuration and Laravel's HTTP client, so the framework's fakes work in tests.
 
@@ -18,7 +19,7 @@ The repository is private for now, so depend on it by git tag:
 
 ```toml
 [dependencies]
-laravel-rust-jev = { git = "https://github.com/p-palma/laravel-rust-jev", tag = "v0.1.0" }
+laravel-rust-jev = { git = "https://github.com/p-palma/laravel-rust-jev", tag = "v0.1.1" }
 ```
 
 Register the provider in `src/app.rs`:
@@ -47,22 +48,22 @@ Application::configure().with_providers(|providers| {
 ```rust
 use laravel_rust_jev::{Choice, JevRequest, Noul, Score, jev};
 
-let request = JevRequest::text(question)
+let request = JevRequest::text(ticket)
     .choice(
-        "fit",
+        "team",
         Choice::new()
-            .instructions("Is the question about the subject?")
-            .option("on_topic", "The question is about chemistry.")
-            .option("off_topic", "The question is about something else."),
+            .instructions("Which team should handle the ticket?")
+            .option("billing", "Payments, invoices and refunds.")
+            .option("technical", "Bugs, outages and integrations."),
     )
-    .noul("question", Noul::new().instructions("The text asks a question."))
-    .score("difficulty", Score::new().level("Easy").level("Medium").level("Hard"));
+    .noul("urgent", Noul::new().instructions("The customer needs an answer today."))
+    .score("frustration", Score::new().level("Calm").level("Annoyed").level("Angry"));
 
 let answers = jev().await?.ask(&request).await?;
 
-answers.choice("fit").map(|fit| fit.choice());          // "on_topic"
-answers.noul("question").map(|noul| noul.probability()); // 0.97
-answers.score("difficulty").map(|score| score.score());  // 1.4
+answers.choice("team").map(|team| team.choice());        // "billing"
+answers.noul("urgent").map(|noul| noul.probability());    // 0.97
+answers.score("frustration").map(|score| score.score()); // 1.4
 ```
 
 - **Choice** picks one of 1 to 255 options. Implement `JevOption` on an enum, build the question
@@ -114,7 +115,7 @@ processing agreement before sending anyone's personal data.
 ```rust
 use laravel_rust_jev::testing::{self, FakeAnswers};
 
-let http = testing::fake(FakeAnswers::new().choice("fit", "on_topic", 0.93));
+let http = testing::fake(FakeAnswers::new().choice("team", "billing", 0.93));
 
 // ... exercise the code that asks Jev ...
 
@@ -126,7 +127,7 @@ For failures and sequences, use Laravel's fake with `testing::SYSTEM_ONE_PATTERN
 ```rust
 let http = client::fake().with(
     testing::SYSTEM_ONE_PATTERN,
-    client::sequence().push(429).push(FakeAnswers::new().noul("question", 0.9)),
+    client::sequence().push(429).push(FakeAnswers::new().noul("urgent", 0.9)),
 );
 ```
 

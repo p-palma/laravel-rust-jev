@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.1
+
+- The documentation, examples and tests use a neutral case, routing a customer support ticket, instead of
+  one app's wording. No change to the API or its behaviour.
+
 ## 0.1.0
 
 - `JevServiceProvider` and the `JevConfig` section, read from the official SDK's `TYPESAFE_*` variables.

@@ -11,21 +11,24 @@ use laravel_rust_jev::{
 use serde_json::{Value, json};
 
 const KEY: &str = "sk-test-key";
-const STUDENT_TEXT: &str = "A minha morada é Rua das Flores 12";
+// A support ticket holding personal data, which must never reach an error message or `Debug` output.
+const PRIVATE_TEXT: &str =
+    "I was charged twice for my order. Please send the refund to 12 Example Street.";
+const PRIVATE_ADDRESS: &str = "12 Example Street";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Fit {
-    OnTopic,
-    OffTopic,
+enum Team {
+    Billing,
+    Technical,
 }
 
-impl JevOption for Fit {
-    const ALL: &'static [Self] = &[Self::OnTopic, Self::OffTopic];
+impl JevOption for Team {
+    const ALL: &'static [Self] = &[Self::Billing, Self::Technical];
 
     fn key(self) -> &'static str {
         match self {
-            Self::OnTopic => "on_topic",
-            Self::OffTopic => "off_topic",
+            Self::Billing => "billing",
+            Self::Technical => "technical",
         }
     }
 }
@@ -77,14 +80,14 @@ fn create_without_provider() -> Application {
         .create()
 }
 
-fn fit_request() -> JevRequest {
-    JevRequest::text(STUDENT_TEXT).choice(
-        "fit",
+fn team_request() -> JevRequest {
+    JevRequest::text(PRIVATE_TEXT).choice(
+        "team",
         Choice::new()
-            .instructions("Is the question about the subject?")
-            .options(|fit: Fit| match fit {
-                Fit::OnTopic => "About chemistry.".to_owned(),
-                Fit::OffTopic => "About something else.".to_owned(),
+            .instructions("Which team should handle the ticket?")
+            .options(|team: Team| match team {
+                Team::Billing => "Payments, invoices and refunds.".to_owned(),
+                Team::Technical => "Bugs, outages and integrations.".to_owned(),
             }),
     )
 }
@@ -96,9 +99,9 @@ fn sent_body(http: &client::HttpFake) -> Value {
 
 #[laravel::test(app = create)]
 async fn sends_the_questions_to_system_one(_app: Application) {
-    let http = testing::fake(FakeAnswers::new().choice("fit", "on_topic", 0.93));
+    let http = testing::fake(FakeAnswers::new().choice("team", "billing", 0.93));
 
-    jev().await.unwrap().ask(&fit_request()).await.unwrap();
+    jev().await.unwrap().ask(&team_request()).await.unwrap();
 
     http.assert_sent(|request| {
         request.method() == Method::POST
@@ -110,12 +113,15 @@ async fn sends_the_questions_to_system_one(_app: Application) {
         sent_body(&http),
         json!({
             "model": "jev-latest",
-            "state": STUDENT_TEXT,
+            "state": PRIVATE_TEXT,
             "questions": {
-                "fit": {
+                "team": {
                     "type": "choice",
-                    "instructions": "Is the question about the subject?",
-                    "criteria": { "on_topic": "About chemistry.", "off_topic": "About something else." },
+                    "instructions": "Which team should handle the ticket?",
+                    "criteria": {
+                        "billing": "Payments, invoices and refunds.",
+                        "technical": "Bugs, outages and integrations.",
+                    },
                 },
             },
         })
@@ -124,82 +130,82 @@ async fn sends_the_questions_to_system_one(_app: Application) {
 
 #[laravel::test(app = create)]
 async fn keeps_the_options_in_the_order_they_were_added(_app: Application) {
-    let http = testing::fake(FakeAnswers::new().choice("fit", "on_topic", 0.93));
+    let http = testing::fake(FakeAnswers::new().choice("team", "billing", 0.93));
 
-    jev().await.unwrap().ask(&fit_request()).await.unwrap();
+    jev().await.unwrap().ask(&team_request()).await.unwrap();
 
     let [request] = http.sent().try_into().unwrap();
     let body = String::from_utf8(request.body().to_vec()).unwrap();
-    assert!(body.find("on_topic").unwrap() < body.find("off_topic").unwrap());
+    assert!(body.find("billing").unwrap() < body.find("technical").unwrap());
 }
 
 #[laravel::test(app = create)]
 async fn reads_a_choice_as_the_enum(_app: Application) {
-    let _http = testing::fake(FakeAnswers::new().choice("fit", "off_topic", 0.81));
+    let _http = testing::fake(FakeAnswers::new().choice("team", "technical", 0.81));
 
-    let answers = jev().await.unwrap().ask(&fit_request()).await.unwrap();
-    let fit = answers.choice("fit").unwrap();
+    let answers = jev().await.unwrap().ask(&team_request()).await.unwrap();
+    let team = answers.choice("team").unwrap();
 
-    assert_eq!(fit.option::<Fit>().unwrap(), Fit::OffTopic);
-    assert_eq!(fit.choice(), "off_topic");
-    assert_eq!(fit.confidence(), 0.81);
-    assert_eq!(fit.probability("off_topic"), Some(0.81));
+    assert_eq!(team.option::<Team>().unwrap(), Team::Technical);
+    assert_eq!(team.choice(), "technical");
+    assert_eq!(team.confidence(), 0.81);
+    assert_eq!(team.probability("technical"), Some(0.81));
     assert_eq!(answers.model(), "jev-latest");
 }
 
 #[laravel::test(app = create)]
 async fn asks_nouls_and_scores(_app: Application) {
-    let http = testing::fake(FakeAnswers::new().noul("question", 0.97).score(
-        "difficulty",
+    let http = testing::fake(FakeAnswers::new().noul("urgent", 0.97).score(
+        "frustration",
         1.4,
         0.7,
     ));
-    let request = JevRequest::json(json!({ "subject": "Química", "question": STUDENT_TEXT }))
+    let request = JevRequest::json(json!({ "channel": "email", "message": PRIVATE_TEXT }))
         .unwrap()
         .model("jev-1")
         .noul(
-            "question",
+            "urgent",
             Noul::new()
-                .instructions("Is it a question?")
-                .when_true("It asks something."),
+                .instructions("Is it urgent?")
+                .when_true("The customer needs an answer today."),
         )
         .score(
-            "difficulty",
+            "frustration",
             Score::new()
-                .instructions("How hard is it?")
-                .level("Easy")
-                .level("Medium")
-                .level("Hard"),
+                .instructions("How frustrated is the customer?")
+                .level("Calm")
+                .level("Annoyed")
+                .level("Angry"),
         );
 
     let answers = jev().await.unwrap().ask(&request).await.unwrap();
 
-    assert_eq!(answers.noul("question").unwrap().probability(), 0.97);
-    assert_eq!(answers.score("difficulty").unwrap().score(), 1.4);
-    assert_eq!(answers.score("difficulty").unwrap().confidence(), 0.7);
-    assert!(answers.choice("question").is_none());
+    assert_eq!(answers.noul("urgent").unwrap().probability(), 0.97);
+    assert_eq!(answers.score("frustration").unwrap().score(), 1.4);
+    assert_eq!(answers.score("frustration").unwrap().confidence(), 0.7);
+    assert!(answers.choice("urgent").is_none());
     let body = sent_body(&http);
     assert_eq!(body["model"], "jev-1");
-    assert_eq!(body["state"]["subject"], "Química");
+    assert_eq!(body["state"]["channel"], "email");
     assert_eq!(
-        body["questions"]["question"]["criteria"],
-        json!({ "true": "It asks something." })
+        body["questions"]["urgent"]["criteria"],
+        json!({ "true": "The customer needs an answer today." })
     );
     assert_eq!(
-        body["questions"]["difficulty"]["criteria"],
-        json!(["Easy", "Medium", "Hard"])
+        body["questions"]["frustration"]["criteria"],
+        json!(["Calm", "Annoyed", "Angry"])
     );
 }
 
 #[laravel::test(app = create)]
 async fn leaves_out_empty_noul_criteria(_app: Application) {
-    let http = testing::fake(FakeAnswers::new().noul("question", 0.5));
+    let http = testing::fake(FakeAnswers::new().noul("urgent", 0.5));
 
-    let request = JevRequest::text(STUDENT_TEXT).noul("question", Noul::new());
+    let request = JevRequest::text(PRIVATE_TEXT).noul("urgent", Noul::new());
     jev().await.unwrap().ask(&request).await.unwrap();
 
     assert_eq!(
-        sent_body(&http)["questions"]["question"],
+        sent_body(&http)["questions"]["urgent"],
         json!({ "type": "noul" })
     );
 }
@@ -208,7 +214,7 @@ async fn leaves_out_empty_noul_criteria(_app: Application) {
 async fn reads_usage_and_the_request_id(_app: Application) {
     let body = json!({
         "model": "jev-1.2",
-        "answers": { "fit": { "type": "choice", "choice": "on_topic", "confidence": 0.9, "probabilities": { "on_topic": 0.9, "off_topic": 0.1 } } },
+        "answers": { "team": { "type": "choice", "choice": "billing", "confidence": 0.9, "probabilities": { "billing": 0.9, "technical": 0.1 } } },
         "usage": { "input_tokens": 120, "output_tokens": 12 },
     });
     let _http = client::fake().with(
@@ -218,7 +224,7 @@ async fn reads_usage_and_the_request_id(_app: Application) {
             .json(body),
     );
 
-    let answers = jev().await.unwrap().ask(&fit_request()).await.unwrap();
+    let answers = jev().await.unwrap().ask(&team_request()).await.unwrap();
 
     assert_eq!(answers.model(), "jev-1.2");
     assert_eq!(answers.usage().input_tokens, 120);
@@ -228,9 +234,9 @@ async fn reads_usage_and_the_request_id(_app: Application) {
 
 #[laravel::test(app = create_with_base_url)]
 async fn uses_the_configured_base_url_and_model(_app: Application) {
-    let http = testing::fake(FakeAnswers::new().choice("fit", "on_topic", 0.9));
+    let http = testing::fake(FakeAnswers::new().choice("team", "billing", 0.9));
 
-    jev().await.unwrap().ask(&fit_request()).await.unwrap();
+    jev().await.unwrap().ask(&team_request()).await.unwrap();
 
     http.assert_sent(|request| request.url() == "https://jev.example/v1/systemone");
     assert_eq!(sent_body(&http)["model"], "jev-2");
@@ -240,7 +246,7 @@ async fn uses_the_configured_base_url_and_model(_app: Application) {
 async fn fails_without_a_key_and_sends_nothing(_app: Application) {
     let http = client::fake();
 
-    let error = jev().await.unwrap().ask(&fit_request()).await.unwrap_err();
+    let error = jev().await.unwrap().ask(&team_request()).await.unwrap_err();
 
     assert_eq!(error.failure(), JevFailure::NotConfigured);
     assert!(error.message().contains("TYPESAFE_API_KEY"));
@@ -251,7 +257,7 @@ async fn fails_without_a_key_and_sends_nothing(_app: Application) {
 async fn fails_with_a_malformed_key_without_showing_it(_app: Application) {
     let http = client::fake();
 
-    let error = jev().await.unwrap().ask(&fit_request()).await.unwrap_err();
+    let error = jev().await.unwrap().ask(&team_request()).await.unwrap_err();
 
     assert_eq!(error.failure(), JevFailure::NotConfigured);
     assert!(!error.to_string().contains("with spaces"));
@@ -272,15 +278,15 @@ async fn rejects_invalid_requests_before_sending(_app: Application) {
     let jev = jev().await.unwrap();
     let two_options = || Choice::new().option("a", "A").option("b", "B");
     let invalid = [
-        JevRequest::text(STUDENT_TEXT),
-        JevRequest::text(STUDENT_TEXT)
-            .choice("fit", two_options())
-            .noul("fit", Noul::new()),
-        JevRequest::text(STUDENT_TEXT).choice("fit", Choice::new()),
-        JevRequest::text(STUDENT_TEXT)
-            .choice("fit", Choice::new().option("a", "A").bare_option("a")),
-        JevRequest::text(STUDENT_TEXT).score("level", Score::new()),
-        JevRequest::text(STUDENT_TEXT).score(
+        JevRequest::text(PRIVATE_TEXT),
+        JevRequest::text(PRIVATE_TEXT)
+            .choice("team", two_options())
+            .noul("team", Noul::new()),
+        JevRequest::text(PRIVATE_TEXT).choice("team", Choice::new()),
+        JevRequest::text(PRIVATE_TEXT)
+            .choice("team", Choice::new().option("a", "A").bare_option("a")),
+        JevRequest::text(PRIVATE_TEXT).score("level", Score::new()),
+        JevRequest::text(PRIVATE_TEXT).score(
             "level",
             (0..11).fold(Score::new(), |score, level| score.level(level.to_string())),
         ),
@@ -304,17 +310,17 @@ async fn rejects_state_that_isnt_an_object_or_array() {
 
 #[laravel::test]
 async fn debug_output_leaves_the_state_out() {
-    let debug = format!("{:?}", fit_request());
+    let debug = format!("{:?}", team_request());
 
-    assert!(!debug.contains(STUDENT_TEXT));
-    assert!(debug.contains("fit"));
+    assert!(!debug.contains(PRIVATE_ADDRESS));
+    assert!(debug.contains("team"));
 }
 
 #[laravel::test(app = create)]
 async fn does_not_retry_an_unauthorized_key(_app: Application) {
     let http = client::fake().with(SYSTEM_ONE_PATTERN, 401);
 
-    let error = jev().await.unwrap().ask(&fit_request()).await.unwrap_err();
+    let error = jev().await.unwrap().ask(&team_request()).await.unwrap_err();
 
     assert_eq!(error.failure(), JevFailure::Unauthorized);
     assert_eq!(error.status(), Some(401));
@@ -328,12 +334,12 @@ async fn retries_a_rate_limit_then_succeeds(_app: Application) {
         SYSTEM_ONE_PATTERN,
         client::sequence()
             .push(429)
-            .push(FakeAnswers::new().choice("fit", "on_topic", 0.9)),
+            .push(FakeAnswers::new().choice("team", "billing", 0.9)),
     );
 
-    let answers = jev().await.unwrap().ask(&fit_request()).await.unwrap();
+    let answers = jev().await.unwrap().ask(&team_request()).await.unwrap();
 
-    assert_eq!(answers.choice("fit").unwrap().choice(), "on_topic");
+    assert_eq!(answers.choice("team").unwrap().choice(), "billing");
     http.assert_sent_count(2);
 }
 
@@ -347,7 +353,7 @@ async fn gives_up_after_the_retries_and_keeps_retry_after(_app: Application) {
             .header("x-typesafe-request-id", "req_429"),
     );
 
-    let error = jev().await.unwrap().ask(&fit_request()).await.unwrap_err();
+    let error = jev().await.unwrap().ask(&team_request()).await.unwrap_err();
 
     assert_eq!(error.failure(), JevFailure::RateLimited);
     assert_eq!(error.retry_after(), Some(Duration::from_millis(1500)));
@@ -361,7 +367,7 @@ async fn gives_up_after_the_retries_and_keeps_retry_after(_app: Application) {
 async fn retries_an_overloaded_server(_app: Application) {
     let http = client::fake().with(SYSTEM_ONE_PATTERN, 529);
 
-    let error = jev().await.unwrap().ask(&fit_request()).await.unwrap_err();
+    let error = jev().await.unwrap().ask(&team_request()).await.unwrap_err();
 
     assert_eq!(error.failure(), JevFailure::ServerError);
     assert_eq!(error.status(), Some(529));
@@ -372,7 +378,7 @@ async fn retries_an_overloaded_server(_app: Application) {
 async fn retries_a_failed_connection(_app: Application) {
     let http = client::fake().with(SYSTEM_ONE_PATTERN, client::failed_connection());
 
-    let error = jev().await.unwrap().ask(&fit_request()).await.unwrap_err();
+    let error = jev().await.unwrap().ask(&team_request()).await.unwrap_err();
 
     assert_eq!(error.failure(), JevFailure::Connection);
     assert!(error.is_retryable());
@@ -383,7 +389,7 @@ async fn retries_a_failed_connection(_app: Application) {
 async fn sends_once_when_retries_are_off(_app: Application) {
     let http = client::fake().with(SYSTEM_ONE_PATTERN, 503);
 
-    let error = jev().await.unwrap().ask(&fit_request()).await.unwrap_err();
+    let error = jev().await.unwrap().ask(&team_request()).await.unwrap_err();
 
     assert_eq!(error.failure(), JevFailure::ServerError);
     http.assert_sent_count(1);
@@ -391,44 +397,44 @@ async fn sends_once_when_retries_are_off(_app: Application) {
 
 #[laravel::test(app = create)]
 async fn never_copies_a_validation_error_body(_app: Application) {
-    let echo = json!({ "detail": [{ "loc": ["body", "state"], "msg": "invalid", "type": "value_error", "input": STUDENT_TEXT }] });
+    let echo = json!({ "detail": [{ "loc": ["body", "state"], "msg": "invalid", "type": "value_error", "input": PRIVATE_TEXT }] });
     let _http = client::fake().with(
         SYSTEM_ONE_PATTERN,
         client::response().status(422).json(echo),
     );
 
-    let error = jev().await.unwrap().ask(&fit_request()).await.unwrap_err();
+    let error = jev().await.unwrap().ask(&team_request()).await.unwrap_err();
 
     assert_eq!(error.failure(), JevFailure::Unprocessable);
-    assert!(!error.to_string().contains("Rua das Flores"));
-    assert!(!format!("{error:?}").contains("Rua das Flores"));
+    assert!(!error.to_string().contains(PRIVATE_ADDRESS));
+    assert!(!format!("{error:?}").contains(PRIVATE_ADDRESS));
     let laravel_error: laravel::Error = error.into();
-    assert!(!format!("{laravel_error:?}").contains("Rua das Flores"));
+    assert!(!format!("{laravel_error:?}").contains(PRIVATE_ADDRESS));
 }
 
 #[laravel::test(app = create)]
 async fn rejects_a_response_without_an_answer(_app: Application) {
     let _http = testing::fake(FakeAnswers::new().noul("other", 0.5));
 
-    let error = jev().await.unwrap().ask(&fit_request()).await.unwrap_err();
+    let error = jev().await.unwrap().ask(&team_request()).await.unwrap_err();
 
     assert_eq!(error.failure(), JevFailure::InvalidResponse);
 }
 
 #[laravel::test(app = create)]
 async fn rejects_an_answer_of_the_wrong_type(_app: Application) {
-    let _http = testing::fake(FakeAnswers::new().noul("fit", 0.5));
+    let _http = testing::fake(FakeAnswers::new().noul("team", 0.5));
 
-    let error = jev().await.unwrap().ask(&fit_request()).await.unwrap_err();
+    let error = jev().await.unwrap().ask(&team_request()).await.unwrap_err();
 
     assert_eq!(error.failure(), JevFailure::InvalidResponse);
 }
 
 #[laravel::test(app = create)]
 async fn rejects_a_pick_that_isnt_an_option(_app: Application) {
-    let _http = testing::fake(FakeAnswers::new().choice("fit", "maybe", 0.5));
+    let _http = testing::fake(FakeAnswers::new().choice("team", "maybe", 0.5));
 
-    let error = jev().await.unwrap().ask(&fit_request()).await.unwrap_err();
+    let error = jev().await.unwrap().ask(&team_request()).await.unwrap_err();
 
     assert_eq!(error.failure(), JevFailure::InvalidResponse);
 }
@@ -437,11 +443,11 @@ async fn rejects_a_pick_that_isnt_an_option(_app: Application) {
 async fn rejects_a_body_that_isnt_system_one(_app: Application) {
     let _http = client::fake().with(
         SYSTEM_ONE_PATTERN,
-        client::response().json(json!({ "detail": STUDENT_TEXT })),
+        client::response().json(json!({ "detail": PRIVATE_TEXT })),
     );
 
-    let error = jev().await.unwrap().ask(&fit_request()).await.unwrap_err();
+    let error = jev().await.unwrap().ask(&team_request()).await.unwrap_err();
 
     assert_eq!(error.failure(), JevFailure::InvalidResponse);
-    assert!(!error.to_string().contains("Rua das Flores"));
+    assert!(!error.to_string().contains(PRIVATE_ADDRESS));
 }
