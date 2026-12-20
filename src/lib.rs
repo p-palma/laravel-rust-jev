@@ -21,6 +21,10 @@
 //! let for_billing = answers.choice("team").is_some_and(|team| team.choice() == "billing");
 //! # Ok(()) }
 //! ```
+//!
+//! Every [`Jev::ask`] dispatches [`JevAsked`] or [`JevFailed`]. [`Jev::models`] and the
+//! `jev:check` command check the key without asking anything, and [`testing`] fakes TypeSafe in
+//! tests.
 
 mod answer;
 mod client;
