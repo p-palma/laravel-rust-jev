@@ -13,7 +13,7 @@ pub const SYSTEM_ONE_PATTERN: &str = "*/v1/systemone";
 /// ```no_run
 /// use laravel_rust_jev::testing::{self, FakeAnswers};
 ///
-/// let http = testing::fake(FakeAnswers::new().choice("fit", "on_topic", 0.93).noul("question", 0.8));
+/// let http = testing::fake(FakeAnswers::new().choice("team", "billing", 0.93).noul("urgent", 0.8));
 /// ```
 #[derive(Debug, Clone)]
 pub struct FakeAnswers {

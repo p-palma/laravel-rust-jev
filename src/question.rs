@@ -25,18 +25,18 @@ const FIELD_FALSE: &str = "false";
 /// use laravel_rust_jev::JevOption;
 ///
 /// #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-/// enum Fit {
-///     OnTopic,
-///     OffTopic,
+/// enum Team {
+///     Billing,
+///     Technical,
 /// }
 ///
-/// impl JevOption for Fit {
-///     const ALL: &'static [Self] = &[Self::OnTopic, Self::OffTopic];
+/// impl JevOption for Team {
+///     const ALL: &'static [Self] = &[Self::Billing, Self::Technical];
 ///
 ///     fn key(self) -> &'static str {
 ///         match self {
-///             Self::OnTopic => "on_topic",
-///             Self::OffTopic => "off_topic",
+///             Self::Billing => "billing",
+///             Self::Technical => "technical",
 ///         }
 ///     }
 /// }
@@ -62,7 +62,7 @@ impl Choice {
         Self::default()
     }
 
-    /// What Jev should decide, such as "Is the student's question about the subject?".
+    /// What Jev should decide, such as "Which team should handle the ticket?".
     #[must_use]
     pub fn instructions(mut self, instructions: impl Into<String>) -> Self {
         self.instructions = Some(instructions.into());
@@ -112,7 +112,7 @@ impl Noul {
         Self::default()
     }
 
-    /// The question or statement, such as "The student asks about the subject.".
+    /// The question or statement, such as "The customer needs an answer today.".
     #[must_use]
     pub fn instructions(mut self, instructions: impl Into<String>) -> Self {
         self.instructions = Some(instructions.into());

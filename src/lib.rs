@@ -9,16 +9,16 @@
 //! use laravel_rust_jev::{Choice, JevRequest, jev};
 //!
 //! # async fn example() -> Result<(), laravel_rust_jev::JevException> {
-//! let request = JevRequest::text("Como se calcula a massa molar?").choice(
-//!     "fit",
+//! let request = JevRequest::text("I was charged twice for my order.").choice(
+//!     "team",
 //!     Choice::new()
-//!         .instructions("Is the question about the subject?")
-//!         .option("on_topic", "The question is about chemistry.")
-//!         .option("off_topic", "The question is about something else."),
+//!         .instructions("Which team should handle the ticket?")
+//!         .option("billing", "Payments, invoices and refunds.")
+//!         .option("technical", "Bugs, outages and integrations."),
 //! );
 //!
 //! let answers = jev().await?.ask(&request).await?;
-//! let on_topic = answers.choice("fit").is_some_and(|fit| fit.choice() == "on_topic");
+//! let for_billing = answers.choice("team").is_some_and(|team| team.choice() == "billing");
 //! # Ok(()) }
 //! ```
 

@@ -24,22 +24,22 @@ fn create() -> Application {
 #[laravel::test(app = create)]
 #[ignore = "calls TypeSafe with a real key"]
 async fn answers_a_choice_and_a_noul(_app: Application) {
-    let request = JevRequest::text("How do I calculate the molar mass of water?")
+    let request = JevRequest::text("I was charged twice for my order and need a refund.")
         .choice(
-            "subject",
+            "team",
             Choice::new()
-                .instructions("Which subject is the question about?")
-                .option("chemistry", "Chemistry.")
-                .option("history", "History."),
+                .instructions("Which team should handle the ticket?")
+                .option("billing", "Payments, invoices and refunds.")
+                .option("technical", "Bugs, outages and integrations."),
         )
         .noul(
-            "question",
-            Noul::new().instructions("The text asks a question."),
+            "refund",
+            Noul::new().instructions("The customer asks for a refund."),
         );
 
     let answers = jev().await.unwrap().ask(&request).await.unwrap();
 
-    assert_eq!(answers.choice("subject").unwrap().choice(), "chemistry");
-    assert!(answers.noul("question").unwrap().probability() > 0.5);
+    assert_eq!(answers.choice("team").unwrap().choice(), "billing");
+    assert!(answers.noul("refund").unwrap().probability() > 0.5);
     assert!(answers.usage().input_tokens > 0);
 }
