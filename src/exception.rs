@@ -8,13 +8,15 @@ const MAX_MESSAGE_LENGTH: usize = 200;
 const ELLIPSIS: char = '…';
 
 pub(crate) const NOT_SYSTEM_ONE: &str = "TypeSafe's response doesn't match the System One schema";
+pub(crate) const NOT_MODEL_LIST: &str = "TypeSafe's response doesn't match the model list schema";
 
-const REQUEST_ID_HEADER: &str = "x-typesafe-request-id";
+pub(crate) const REQUEST_ID_HEADER: &str = "x-typesafe-request-id";
 const RETRY_AFTER_HEADER: &str = "retry-after";
 const RETRY_AFTER_MS_HEADER: &str = "retry-after-ms";
 
 const STATUS_BAD_REQUEST: u16 = 400;
 const STATUS_UNAUTHORIZED: u16 = 401;
+const STATUS_PAYMENT_REQUIRED: u16 = 402;
 const STATUS_FORBIDDEN: u16 = 403;
 const STATUS_NOT_FOUND: u16 = 404;
 const STATUS_REQUEST_TIMEOUT: u16 = 408;
@@ -35,6 +37,9 @@ pub enum JevFailure {
     BadRequest,
     /// 401: the API key is missing or invalid.
     Unauthorized,
+    /// 402: the account has run out of credit. TypeSafe's spec doesn't list this status; it's
+    /// mapped in case TypeSafe sends it, as Laravel's AI SDK does for every provider.
+    InsufficientCredits,
     /// 403.
     Forbidden,
     /// 404.
@@ -64,6 +69,7 @@ impl JevFailure {
             Self::InvalidRequest => "invalid_request",
             Self::BadRequest => "bad_request",
             Self::Unauthorized => "unauthorized",
+            Self::InsufficientCredits => "insufficient_credits",
             Self::Forbidden => "forbidden",
             Self::NotFound => "not_found",
             Self::Unprocessable => "unprocessable",
@@ -80,6 +86,7 @@ impl JevFailure {
         match status {
             STATUS_BAD_REQUEST => Self::BadRequest,
             STATUS_UNAUTHORIZED => Self::Unauthorized,
+            STATUS_PAYMENT_REQUIRED => Self::InsufficientCredits,
             STATUS_FORBIDDEN => Self::Forbidden,
             STATUS_NOT_FOUND => Self::NotFound,
             STATUS_UNPROCESSABLE => Self::Unprocessable,
@@ -271,6 +278,7 @@ mod tests {
     fn maps_statuses_like_the_official_sdk() {
         assert_eq!(JevFailure::for_status(400), JevFailure::BadRequest);
         assert_eq!(JevFailure::for_status(401), JevFailure::Unauthorized);
+        assert_eq!(JevFailure::for_status(402), JevFailure::InsufficientCredits);
         assert_eq!(JevFailure::for_status(403), JevFailure::Forbidden);
         assert_eq!(JevFailure::for_status(404), JevFailure::NotFound);
         assert_eq!(JevFailure::for_status(408), JevFailure::UnexpectedStatus);

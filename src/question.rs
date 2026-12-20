@@ -363,6 +363,18 @@ impl JevRequest {
         &self.questions
     }
 
+    pub(crate) fn question_names(&self) -> Vec<String> {
+        self.questions
+            .iter()
+            .map(|(name, _)| name.clone())
+            .collect()
+    }
+
+    /// The model this request names, else `default_model`.
+    pub(crate) fn model_or<'a>(&'a self, default_model: &'a str) -> &'a str {
+        self.model.as_deref().unwrap_or(default_model)
+    }
+
     pub(crate) fn validate(&self) -> Result<(), JevException> {
         if self.questions.is_empty() {
             return Err(invalid("the request has no questions".to_owned()));
@@ -383,7 +395,7 @@ impl JevRequest {
 
     pub(crate) fn body<'a>(&'a self, default_model: &'a str) -> impl Serialize + 'a {
         Body {
-            model: self.model.as_deref().unwrap_or(default_model),
+            model: self.model_or(default_model),
             state: &self.state,
             questions: Ordered(&self.questions),
         }
