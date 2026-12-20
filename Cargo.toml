@@ -1,10 +1,11 @@
 [package]
 name = "laravel-rust-jev"
-version = "0.2.0"
+version = "0.2.1"
 edition = "2024"
 rust-version = "1.99"
 description = "TypeSafe's Jev model (the System One API) for Laravel for Rust: typed Choice, Noul and Score questions."
 readme = "README.md"
+license = "MIT"
 repository = "https://github.com/p-palma/laravel-rust-jev"
 keywords = ["laravel", "jev", "typesafe", "classification", "llm"]
 categories = ["api-bindings", "web-programming"]

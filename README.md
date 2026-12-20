@@ -19,7 +19,7 @@ The repository is private for now, so depend on it by git tag:
 
 ```toml
 [dependencies]
-laravel-rust-jev = { git = "https://github.com/p-palma/laravel-rust-jev", tag = "v0.2.0" }
+laravel-rust-jev = { git = "https://github.com/p-palma/laravel-rust-jev", tag = "v0.2.1" }
 ```
 
 Register the provider in `src/app.rs`:
@@ -209,3 +209,7 @@ runs when asked for:
 ```sh
 TYPESAFE_API_KEY=... cargo test --test live -- --ignored
 ```
+
+## Licence
+
+MIT, see [LICENSE](LICENSE). This crate is not affiliated with or endorsed by TypeSafe.

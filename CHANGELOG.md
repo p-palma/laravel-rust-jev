@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.1
+
+- Licensed under MIT. No code changes.
+
 ## 0.2.0
 
 - **Answer helpers:** `ChoiceAnswer::is_confident`, `NoulAnswer::is_true`, and on `ScoreAnswer`,
