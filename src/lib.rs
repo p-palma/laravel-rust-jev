@@ -21,11 +21,18 @@
 //! let for_billing = answers.choice("team").is_some_and(|team| team.choice() == "billing");
 //! # Ok(()) }
 //! ```
+//!
+//! Every [`Jev::ask`] dispatches [`JevAsked`] or [`JevFailed`]. [`Jev::models`] and the
+//! `jev:check` command check the key without asking anything, and [`testing`] fakes TypeSafe in
+//! tests.
 
 mod answer;
 mod client;
+mod command;
 mod config;
+mod event;
 mod exception;
+mod model;
 mod provider;
 mod question;
 pub mod testing;
@@ -33,6 +40,8 @@ pub mod testing;
 pub use crate::answer::{ChoiceAnswer, JevAnswers, NoulAnswer, ScoreAnswer, Usage};
 pub use crate::client::{Jev, jev};
 pub use crate::config::JevConfig;
+pub use crate::event::{JevAsked, JevFailed};
 pub use crate::exception::{JevException, JevFailure};
+pub use crate::model::JevModel;
 pub use crate::provider::JevServiceProvider;
 pub use crate::question::{Choice, JevOption, JevRequest, Noul, Score};

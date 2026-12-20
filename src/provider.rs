@@ -5,7 +5,7 @@ use laravel::foundation::ServiceProvider;
 use crate::client::Jev;
 use crate::config::JevConfig;
 
-/// Reads the `jev` configuration section and registers the [`Jev`] client.
+/// Reads the `jev` configuration section, registers the [`Jev`] client and the `jev:check` command.
 ///
 /// Register in `src/app.rs`:
 ///
@@ -28,5 +28,6 @@ impl ServiceProvider for JevServiceProvider {
     fn register(&self, app: &mut Registrar) {
         let jev = Jev::from_config(app.config().section::<JevConfig>());
         app.instance(jev);
+        app.discover(env!("CARGO_CRATE_NAME"));
     }
 }

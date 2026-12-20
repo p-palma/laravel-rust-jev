@@ -1,18 +1,21 @@
 use std::fmt;
+use std::time::Instant;
 
 use laravel::container::Inject;
-use laravel::http::client::{self, Backoff};
+use laravel::http::client::{self, Backoff, PendingRequest};
 use laravel::time::{ExactDuration, ToSpan};
 
 use crate::answer::{JevAnswers, RawResponse};
 use crate::config::JevConfig;
-use crate::exception::{self, JevException, JevFailure};
+use crate::event::{self, JevAsked, JevFailed};
+use crate::exception::{self, JevException, JevFailure, REQUEST_ID_HEADER};
+use crate::model::{JevModel, RawModels};
 use crate::question::JevRequest;
 
 pub(crate) const REDACTED: &str = "<redacted>";
 
-const SYSTEM_ONE_PATH: &str = "/v1/systemone";
-const REQUEST_ID_HEADER: &str = "x-typesafe-request-id";
+pub(crate) const SYSTEM_ONE_PATH: &str = "/v1/systemone";
+pub(crate) const MODELS_PATH: &str = "/v1/models";
 
 /// The official SDK's first wait between attempts; it doubles after each one.
 const BACKOFF_INITIAL_MILLISECONDS: i64 = 500;
@@ -67,7 +70,8 @@ impl KeyProblem {
 #[derive(Debug, Clone)]
 pub struct Jev {
     key: Result<ApiKey, KeyProblem>,
-    endpoint: String,
+    system_one_url: String,
+    models_url: String,
     model: String,
     timeout: ExactDuration,
     max_retries: u32,
@@ -77,9 +81,12 @@ pub struct Jev {
 impl Jev {
     #[must_use]
     pub fn from_config(config: &JevConfig) -> Self {
+        let base_url = config.base_url.trim_end_matches('/');
+
         Self {
             key: ApiKey::parse(config.api_key.as_deref()),
-            endpoint: format!("{}{SYSTEM_ONE_PATH}", config.base_url.trim_end_matches('/')),
+            system_one_url: format!("{base_url}{SYSTEM_ONE_PATH}"),
+            models_url: format!("{base_url}{MODELS_PATH}"),
             model: config.model.clone(),
             timeout: config.timeout,
             max_retries: config.max_retries,
@@ -87,30 +94,59 @@ impl Jev {
         }
     }
 
+    /// The model for requests that don't name one: `TYPESAFE_DEFAULT_MODEL`.
+    #[must_use]
+    pub fn default_model(&self) -> &str {
+        &self.model
+    }
+
     /// Sends the request to TypeSafe's System One API and checks the answers match the questions.
     ///
     /// Timeouts, connection failures, 408, 429 and 5xx are retried up to `TYPESAFE_MAX_RETRIES`
     /// times, waiting 0.5 s and then twice as long after each attempt, within `TYPESAFE_RETRY_TIMEOUT`.
+    ///
+    /// Dispatches [`JevAsked`] when it succeeds and [`JevFailed`] when it fails.
     ///
     /// # Errors
     ///
     /// A [`JevException`] whose [`failure`](JevException::failure) says why. Its message never holds
     /// the request's text or TypeSafe's response body.
     pub async fn ask(&self, request: &JevRequest) -> Result<JevAnswers, JevException> {
-        request.validate()?;
-        let key = self.key.as_ref().map_err(|problem| problem.exception())?;
+        let started = Instant::now();
+        let result = self.send(request).await;
+        let questions = request.question_names();
 
-        let response = client::post(&self.endpoint)
-            .token(&key.0)
-            .accept_json()
-            .timeout(self.timeout)
-            .total_timeout(self.retry_timeout)
-            // Laravel counts every attempt; the SDK's max_retries counts those after the first.
-            .retry(
-                self.max_retries.saturating_add(1),
-                Backoff::exponential(BACKOFF_INITIAL_MILLISECONDS.milliseconds()),
-            )
-            .retry_when(|error, _attempt| exception::is_retryable(error))
+        match &result {
+            Ok(answers) => {
+                event::dispatch(JevAsked {
+                    model: answers.model().to_owned(),
+                    questions,
+                    usage: answers.usage(),
+                    request_id: answers.request_id().map(str::to_owned),
+                    duration: started.elapsed(),
+                })
+                .await;
+            }
+            Err(exception) => {
+                event::dispatch(JevFailed {
+                    model: request.model_or(&self.model).to_owned(),
+                    questions,
+                    exception: exception.clone(),
+                    duration: started.elapsed(),
+                })
+                .await;
+            }
+        }
+
+        result
+    }
+
+    async fn send(&self, request: &JevRequest) -> Result<JevAnswers, JevException> {
+        request.validate()?;
+        let key = self.key()?;
+
+        let response = self
+            .prepare(client::post(&self.system_one_url), key)
             .json(request.body(&self.model))
             .await
             .map_err(|error| JevException::from_http(&error))?;
@@ -121,6 +157,47 @@ impl Jev {
         })?;
 
         raw.into_answers(request.questions(), request_id)
+    }
+
+    /// The models and aliases the account may use, from TypeSafe's `GET /v1/models`. It asks no
+    /// question, which makes it a cheap way to check the key. Retried like [`ask`](Self::ask), and
+    /// dispatches no event.
+    ///
+    /// # Errors
+    ///
+    /// A [`JevException`], as for [`ask`](Self::ask).
+    pub async fn models(&self) -> Result<Vec<JevModel>, JevException> {
+        let key = self.key()?;
+
+        let response = self
+            .prepare(client::get(&self.models_url), key)
+            .await
+            .map_err(|error| JevException::from_http(&error))?;
+
+        let raw: RawModels = response.json().map_err(|_| {
+            JevException::new(JevFailure::InvalidResponse, exception::NOT_MODEL_LIST)
+        })?;
+
+        Ok(raw.models)
+    }
+
+    fn key(&self) -> Result<&ApiKey, JevException> {
+        self.key.as_ref().map_err(|problem| problem.exception())
+    }
+
+    /// Authentication, timeouts and the official SDK's retry policy.
+    fn prepare(&self, request: PendingRequest, key: &ApiKey) -> PendingRequest {
+        request
+            .token(&key.0)
+            .accept_json()
+            .timeout(self.timeout)
+            .total_timeout(self.retry_timeout)
+            // Laravel counts every attempt; the SDK's max_retries counts those after the first.
+            .retry(
+                self.max_retries.saturating_add(1),
+                Backoff::exponential(BACKOFF_INITIAL_MILLISECONDS.milliseconds()),
+            )
+            .retry_when(|error, _attempt| exception::is_retryable(error))
     }
 }
 
@@ -181,9 +258,9 @@ mod tests {
             ..JevConfig::default()
         };
 
-        assert_eq!(
-            Jev::from_config(&config).endpoint,
-            "https://jev.example/v1/systemone"
-        );
+        let jev = Jev::from_config(&config);
+
+        assert_eq!(jev.system_one_url, "https://jev.example/v1/systemone");
+        assert_eq!(jev.models_url, "https://jev.example/v1/models");
     }
 }

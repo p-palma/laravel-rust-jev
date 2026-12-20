@@ -19,7 +19,7 @@ The repository is private for now, so depend on it by git tag:
 
 ```toml
 [dependencies]
-laravel-rust-jev = { git = "https://github.com/p-palma/laravel-rust-jev", tag = "v0.1.1" }
+laravel-rust-jev = { git = "https://github.com/p-palma/laravel-rust-jev", tag = "v0.2.0" }
 ```
 
 Register the provider in `src/app.rs`:
@@ -81,12 +81,65 @@ answer of its own type, and a choice's pick must be one of its options.
 Not supported yet: box questions, which locate things in images, and instructions or criteria
 given as JSON objects rather than text.
 
+### Reading answers
+
+TypeSafe suggests sending uncertain answers for review, or to another model. Each answer can say
+whether it clears a threshold you choose:
+
+```rust
+let team = answers.choice("team").expect("asked above");
+
+if team.is_confident(0.8) {
+    route_to(team.option::<Team>()?);
+} else {
+    ask_a_person();
+}
+```
+
+- `ChoiceAnswer`: `choice()`, `option::<T>()`, `confidence()`, `is_confident(min)`, and each
+  option's `probability(name)`.
+- `NoulAnswer`: `probability()` of yes, and `is_true(min)`.
+- `ScoreAnswer`: `score()`, `confidence()`, `is_confident(min)`, the most probable `level()`, its
+  `label()` as the request described it, `normalized()` from 0 to 1, and each level's
+  `probability(level)`.
+
+## Checking the key
+
+`Jev::models()` lists the models the account may use, from `GET /v1/models`, without asking a
+question. The `jev:check` command, registered with the provider, uses it to check the key and the
+default model:
+
+```sh
+laravel jev:check
+```
+
+It prints the models, and exits with 1 when TypeSafe refuses the key or doesn't list
+`TYPESAFE_DEFAULT_MODEL`.
+
+## Events
+
+Every `ask` dispatches one event through Laravel's events, so listeners can record usage or alert
+on failures:
+
+- `JevAsked`: the model that answered, the questions' names, the `Usage`, TypeSafe's request id and
+  how long the call took.
+- `JevFailed`: the model asked for, the questions' names, the `JevException` and how long the call
+  took. It's dispatched for every failure, including a missing key or an invalid request.
+
+Neither holds the state or the questions' text. Listeners run before `ask` returns, so make slow
+ones queued; a failing listener is reported through Laravel's error handler and doesn't change what
+`ask` returns. `models()` dispatches nothing.
+
 ## Errors and retries
 
 Every failure is a `JevException`. Its `failure()` is a `JevFailure`: `NotConfigured`,
-`InvalidRequest`, `BadRequest`, `Unauthorized`, `Forbidden`, `NotFound`, `Unprocessable`,
-`RateLimited`, `ServerError`, `UnexpectedStatus`, `Timeout`, `Connection` or `InvalidResponse`. It
-also carries the HTTP status, TypeSafe's request id and how long TypeSafe asked callers to wait.
+`InvalidRequest`, `BadRequest`, `Unauthorized`, `InsufficientCredits`, `Forbidden`, `NotFound`,
+`Unprocessable`, `RateLimited`, `ServerError`, `UnexpectedStatus`, `Timeout`, `Connection` or
+`InvalidResponse`. It also carries the HTTP status, TypeSafe's request id and how long TypeSafe
+asked callers to wait.
+
+`InsufficientCredits` stands for a 402. TypeSafe's spec doesn't list that status; it's mapped in
+case TypeSafe sends it, as Laravel's AI SDK does for every provider, and it isn't retried.
 
 Timeouts, connection failures, 408, 429 and 5xx (including 529 Overloaded) are retried, as the
 official SDK does: up to `TYPESAFE_MAX_RETRIES` times, waiting 0.5 s and doubling after each
@@ -101,7 +154,9 @@ The state is usually what a person wrote, so the crate keeps it out of everythin
 - Exception messages are written by the crate, capped at 200 characters, and never copy the
   request or TypeSafe's response body. TypeSafe's validation errors can quote the text that was
   sent, so their bodies are dropped.
-- `Debug` output never shows the API key, and `JevRequest`'s leaves the state out.
+- `Debug` output never shows the API key, and `JevRequest`'s and `testing::Asked`'s leave the
+  state out.
+- The events carry the questions' names, never the state or the questions' text.
 - The crate logs nothing. Laravel's HTTP client logs the method, the URL without credentials, the
   status and the duration at `debug` level.
 
@@ -110,19 +165,34 @@ processing agreement before sending anyone's personal data.
 
 ## Testing
 
-`testing::fake` fakes every System One request; `FakeAnswers` builds the body:
+`testing::fake` fakes every System One and model list request. Set the answers your test cares
+about with `FakeAnswers`; it answers every other question too: a choice picks its first option, a
+noul says yes and a score rates the first level, each with probability and confidence 1.
 
 ```rust
 use laravel_rust_jev::testing::{self, FakeAnswers};
 
-let http = testing::fake(FakeAnswers::new().choice("team", "billing", 0.93));
+let jev = testing::fake(
+    FakeAnswers::new()
+        .choice("team", "billing", 0.93)
+        .usage(120, 12)
+        .request_id("req_test"),
+);
 
 // ... exercise the code that asks Jev ...
 
-http.assert_sent_count(1);
+jev.assert_asked(|asked| asked.asks("team") && asked.state_contains("charged twice"));
+jev.assert_not_asked(|asked| asked.asks("urgent"));
+jev.assert_asked_times(1);
 ```
 
-For failures and sequences, use Laravel's fake with `testing::SYSTEM_ONE_PATTERN`:
+`assert_nothing_asked()` and `asked()` are there too, and every attempt counts, retries included.
+The fake leaves other HTTP requests alone: add fakes for them with `.with(pattern, handler)`, or
+fail every unmatched request with `.prevent_stray_requests()`. `.http()` gives Laravel's HTTP fake
+underneath.
+
+For failures and sequences, use Laravel's fake with `testing::SYSTEM_ONE_PATTERN` or
+`testing::MODELS_PATTERN`. `FakeAnswers` fills in answers there as well:
 
 ```rust
 let http = client::fake().with(
@@ -130,6 +200,8 @@ let http = client::fake().with(
     client::sequence().push(429).push(FakeAnswers::new().noul("urgent", 0.9)),
 );
 ```
+
+To check the events, use Laravel's `event::fake()` with `JevAsked` and `JevFailed`.
 
 The crate's own tests never touch the network. One live test calls TypeSafe with a real key and only
 runs when asked for:
